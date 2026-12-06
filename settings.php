@@ -6,7 +6,6 @@ require_once __DIR__ . '/includes/auth.php';
 require_login();
 
 $pageTitle = 'Settings';
-
 $userId = (int) current_user()['id'];
 
 $success = '';
@@ -79,6 +78,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         !is_string($token) ||
         !hash_equals($_SESSION['settings_csrf'], $token)
     ) {
+
         $error = 'Your session request has expired. Please refresh the page.';
 
     } else {
@@ -98,15 +98,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $newPhotoPath = null;
 
             if ($name === '' || $email === '') {
+
                 $error = 'Please complete all required fields.';
 
             } elseif (
                 mb_strlen($name, 'UTF-8') > 120 ||
                 strlen($email) > 160
             ) {
+
                 $error = 'Name or email exceeds the allowed length.';
 
             } elseif (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
+
                 $error = 'Please enter a valid email address.';
             }
 
@@ -121,12 +124,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $file = $_FILES['profile_picture'];
 
                 if ($file['error'] !== UPLOAD_ERR_OK) {
+
                     $error = 'Image upload failed. Please try again.';
 
                 } elseif ($file['size'] > 2 * 1024 * 1024) {
+
                     $error = 'Profile picture must not exceed 2 MB.';
 
                 } elseif (!is_uploaded_file($file['tmp_name'])) {
+
                     $error = 'Invalid uploaded file.';
 
                 } else {
@@ -146,6 +152,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         !$imageInfo ||
                         $imageInfo['mime'] !== $mimeType
                     ) {
+
                         $error = 'Only JPG, PNG, and WEBP images are allowed.';
 
                     } else {
@@ -165,6 +172,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         }
 
                         if (!$error && !is_writable($uploadDir)) {
+
                             $error = 'The profile folder is not writable. Check folder permissions.';
                         }
 
@@ -235,12 +243,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     error_log($e->getMessage());
 
                     if ($e->getCode() === '23000') {
+
                         $error = 'This email address is already being used.';
+
                     } else {
+
                         $error = 'Unable to update your profile. Please try again.';
                     }
                 }
             }
+
         }
 
         /* ======================================
@@ -254,44 +266,107 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $confirmPassword = $_POST['confirm_password'] ?? '';
 
             if (
+                !is_string($currentPassword) ||
+                !is_string($newPassword) ||
+                !is_string($confirmPassword)
+            ) {
+
+                $error = 'Invalid password input.';
+
+            } elseif (
                 $currentPassword === '' ||
                 $newPassword === '' ||
                 $confirmPassword === ''
             ) {
+
                 $error = 'Please complete all password fields.';
 
-            } elseif (!password_verify($currentPassword, $user['password_hash'])) {
-                $error = 'Your current password is incorrect.';
-
             } elseif (strlen($newPassword) < 8) {
+
                 $error = 'Your new password must be at least 8 characters.';
 
             } elseif ($newPassword !== $confirmPassword) {
-                $error = 'The new password confirmation does not match.';
 
-            } elseif ($newPassword === $currentPassword) {
-                $error = 'Your new password must be different from your current password.';
+                $error = 'The new password confirmation does not match.';
 
             } else {
 
                 try {
 
-                    $newHash = password_hash($newPassword, PASSWORD_DEFAULT);
+                    /* GET LATEST PASSWORD HASH */
 
-                    $stmt = $pdo->prepare("
-                        UPDATE users
-                        SET password_hash = ?
+                    $checkStmt = $pdo->prepare("
+                        SELECT password_hash
+                        FROM users
                         WHERE id = ?
+                        LIMIT 1
                     ");
 
-                    $stmt->execute([
-                        $newHash,
-                        $userId
-                    ]);
+                    $checkStmt->execute([$userId]);
 
-                    $success = 'Your password has been changed successfully.';
+                    $passwordData = $checkStmt->fetch(PDO::FETCH_ASSOC);
 
-                } catch (PDOException $e) {
+                    if (
+                        !$passwordData ||
+                        empty($passwordData['password_hash'])
+                    ) {
+
+                        $error = 'Unable to verify your current password.';
+
+                    } elseif (
+                        !password_verify(
+                            $currentPassword,
+                            $passwordData['password_hash']
+                        )
+                    ) {
+
+                        $error = 'Your current password is incorrect.';
+
+                    } elseif (
+                        password_verify(
+                            $newPassword,
+                            $passwordData['password_hash']
+                        )
+                    ) {
+
+                        $error = 'Your new password must be different from your current password.';
+
+                    } else {
+
+                        /* CREATE NEW PASSWORD HASH */
+
+                        $newHash = password_hash(
+                            $newPassword,
+                            PASSWORD_DEFAULT
+                        );
+
+                        if ($newHash === false) {
+                            throw new RuntimeException('Password hashing failed.');
+                        }
+
+                        /* UPDATE DATABASE */
+
+                        $updateStmt = $pdo->prepare("
+                            UPDATE users
+                            SET password_hash = ?
+                            WHERE id = ?
+                        ");
+
+                        $updateStmt->execute([
+                            $newHash,
+                            $userId
+                        ]);
+
+                        if ($updateStmt->rowCount() !== 1) {
+                            throw new RuntimeException(
+                                'Password update was not completed.'
+                            );
+                        }
+
+                        $success = 'Your password has been changed successfully.';
+                    }
+
+                } catch (Throwable $e) {
 
                     error_log($e->getMessage());
 
@@ -299,7 +374,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
             }
 
-        } else {
+        }
+
+        /* ======================================
+           INVALID ACTION
+        ====================================== */
+
+        else {
 
             $error = 'Invalid settings action.';
         }
@@ -394,9 +475,7 @@ require_once __DIR__ . '/includes/header.php';
     <?php endif; ?>
 
 
-    <!-- ======================================
-         SETTINGS NAVIGATION
-    ======================================= -->
+    <!-- SETTINGS NAVIGATION -->
 
     <nav class="settings-tabs" aria-label="Settings sections">
 
@@ -417,9 +496,7 @@ require_once __DIR__ . '/includes/header.php';
     </nav>
 
 
-    <!-- ======================================
-         PROFILE DETAILS
-    ======================================= -->
+    <!-- PROFILE DETAILS -->
 
     <section class="settings-panel" id="details">
 
@@ -429,7 +506,6 @@ require_once __DIR__ . '/includes/header.php';
                 <p>You can change your profile details here seamlessly.</p>
             </div>
         </div>
-
 
         <form
             method="POST"
@@ -445,7 +521,6 @@ require_once __DIR__ . '/includes/header.php';
             >
 
             <input type="hidden" name="action" value="update_profile">
-
 
             <!-- FULL NAME -->
 
@@ -473,7 +548,6 @@ require_once __DIR__ . '/includes/header.php';
 
             </div>
 
-
             <!-- EMAIL ADDRESS -->
 
             <div class="settings-field-row">
@@ -500,7 +574,6 @@ require_once __DIR__ . '/includes/header.php';
 
             </div>
 
-
             <!-- ACCOUNT ROLE -->
 
             <div class="settings-field-row">
@@ -526,7 +599,6 @@ require_once __DIR__ . '/includes/header.php';
 
             </div>
 
-
             <!-- PROFILE PICTURE -->
 
             <div class="settings-field-row" id="profile">
@@ -539,7 +611,6 @@ require_once __DIR__ . '/includes/header.php';
                         JPG, PNG or WEBP · Maximum 2 MB
                     </span>
                 </div>
-
 
                 <div class="settings-field-control">
 
@@ -575,7 +646,6 @@ require_once __DIR__ . '/includes/header.php';
 
                         </div>
 
-
                         <label
                             for="profilePicture"
                             class="settings-upload-dropzone"
@@ -603,7 +673,6 @@ require_once __DIR__ . '/includes/header.php';
 
                         </label>
 
-
                         <input
                             type="file"
                             name="profile_picture"
@@ -617,7 +686,6 @@ require_once __DIR__ . '/includes/header.php';
                 </div>
 
             </div>
-
 
             <!-- SAVE PROFILE -->
 
@@ -640,9 +708,7 @@ require_once __DIR__ . '/includes/header.php';
     </section>
 
 
-    <!-- ======================================
-         SECURITY MODAL
-    ======================================= -->
+    <!-- SECURITY MODAL -->
 
     <div
         class="settings-modal-overlay"
@@ -682,7 +748,6 @@ require_once __DIR__ . '/includes/header.php';
 
             </div>
 
-
             <!-- PASSWORD FORM -->
 
             <form method="POST" class="settings-main-form">
@@ -698,7 +763,6 @@ require_once __DIR__ . '/includes/header.php';
                     name="action"
                     value="change_password"
                 >
-
 
                 <div class="settings-modal-body">
 
@@ -720,7 +784,6 @@ require_once __DIR__ . '/includes/header.php';
                         >
 
                     </div>
-
 
                     <!-- NEW PASSWORD -->
 
@@ -744,7 +807,6 @@ require_once __DIR__ . '/includes/header.php';
 
                     </div>
 
-
                     <!-- CONFIRM PASSWORD -->
 
                     <div class="settings-password-field">
@@ -766,7 +828,6 @@ require_once __DIR__ . '/includes/header.php';
                     </div>
 
                 </div>
-
 
                 <!-- MODAL FOOTER -->
 
@@ -803,9 +864,7 @@ require_once __DIR__ . '/includes/header.php';
 <script>
 document.addEventListener('DOMContentLoaded', function () {
 
-    /* ======================================
-       PROFILE IMAGE PREVIEW
-    ====================================== */
+    /* PROFILE IMAGE PREVIEW */
 
     const input = document.getElementById('profilePicture');
     const preview = document.getElementById('settingsPhotoPreview');
@@ -857,7 +916,6 @@ document.addEventListener('DOMContentLoaded', function () {
         fileName.textContent = file.name;
     }
 
-
     if (input && preview) {
 
         input.addEventListener('change', function () {
@@ -866,10 +924,7 @@ document.addEventListener('DOMContentLoaded', function () {
 
     }
 
-
-    /* ======================================
-       DRAG AND DROP UPLOAD
-    ====================================== */
+    /* DRAG AND DROP UPLOAD */
 
     if (dropzone && input) {
 
@@ -885,7 +940,6 @@ document.addEventListener('DOMContentLoaded', function () {
 
         });
 
-
         ['dragleave', 'drop'].forEach(function (eventName) {
 
             dropzone.addEventListener(eventName, function (event) {
@@ -897,7 +951,6 @@ document.addEventListener('DOMContentLoaded', function () {
             });
 
         });
-
 
         dropzone.addEventListener('drop', function (event) {
 
@@ -915,10 +968,7 @@ document.addEventListener('DOMContentLoaded', function () {
 
     }
 
-
-    /* ======================================
-       SETTINGS TAB ACTIVE STATE
-    ====================================== */
+    /* SETTINGS TAB ACTIVE STATE */
 
     const tabs = document.querySelectorAll('.settings-tabs .settings-tab');
 
@@ -936,21 +986,12 @@ document.addEventListener('DOMContentLoaded', function () {
 
     });
 
-
-    /* ======================================
-       SECURITY MODAL
-    ====================================== */
+    /* SECURITY MODAL */
 
     const securityModal = document.getElementById('securityModal');
-
     const openSecurity = document.getElementById('openSecurityModal');
-
     const closeSecurity = document.getElementById('closeSecurityModal');
-
     const cancelSecurity = document.getElementById('cancelSecurityModal');
-
-
-    // OPEN MODAL
 
     function openSecurityPopup() {
 
@@ -959,15 +1000,10 @@ document.addEventListener('DOMContentLoaded', function () {
         }
 
         securityModal.classList.add('show');
-
         securityModal.setAttribute('aria-hidden', 'false');
-
         document.body.style.overflow = 'hidden';
 
     }
-
-
-    // CLOSE MODAL
 
     function closeSecurityPopup() {
 
@@ -976,73 +1012,44 @@ document.addEventListener('DOMContentLoaded', function () {
         }
 
         securityModal.classList.remove('show');
-
         securityModal.setAttribute('aria-hidden', 'true');
-
         document.body.style.overflow = '';
 
     }
 
-
-    // OPEN BUTTON
-
     if (openSecurity) {
-
         openSecurity.addEventListener('click', openSecurityPopup);
-
     }
-
-
-    // CLOSE BUTTON
 
     if (closeSecurity) {
-
         closeSecurity.addEventListener('click', closeSecurityPopup);
-
     }
-
-
-    // CANCEL BUTTON
 
     if (cancelSecurity) {
-
         cancelSecurity.addEventListener('click', closeSecurityPopup);
-
     }
-
-
-    // CLOSE WHEN CLICKING OUTSIDE MODAL
 
     if (securityModal) {
 
         securityModal.addEventListener('click', function (event) {
 
             if (event.target === securityModal) {
-
                 closeSecurityPopup();
-
             }
 
         });
 
     }
 
-
-    // CLOSE USING ESCAPE KEY
-
     document.addEventListener('keydown', function (event) {
 
         if (event.key === 'Escape') {
-
             closeSecurityPopup();
-
         }
 
     });
 
-
 });
 </script>
-
 
 <?php require_once __DIR__ . '/includes/footer.php'; ?>

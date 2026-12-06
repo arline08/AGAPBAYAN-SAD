@@ -257,109 +257,179 @@ document.addEventListener('DOMContentLoaded', () => {
     });
 
 
-    // ==========================================
-    // Map Configuration
-    // ==========================================
 
-    const mapOpts = {
+// ==========================================
+// FINAL PUROK ILLNESS MAPPING
+// ==========================================
+
+// Coordinates captured from the map
+const purokBoundaries = {
+    "Purok 1": [
+        [14.038016, 121.190532],
+        [14.03735, 121.188366],
+        [14.034977, 121.188216],
+        [14.032895, 121.189567],
+        [14.032062, 121.190876],
+        [14.030251, 121.191476],
+        [14.028836, 121.192205],
+        [14.029647, 121.19345],
+        [14.029981, 121.194222],
+        [14.02921, 121.19493],
+        [14.030438, 121.196066],
+        [14.032, 121.19523],
+        [14.034082, 121.194737],
+        [14.035455, 121.194458],
+        [14.036205, 121.194329],
+        [14.037162, 121.194543]
+    ],
+
+    "Purok 2": [
+        [14.043508, 121.18904],
+        [14.042384, 121.185522],
+        [14.039469, 121.187045],
+        [14.037835, 121.187914],
+        [14.038137, 121.189995],
+        [14.038616, 121.191593],
+        [14.038095, 121.192579],
+        [14.037346, 121.193427],
+        [14.037783, 121.194639],
+        [14.039573, 121.193952],
+        [14.040958, 121.192579],
+        [14.042602, 121.191882],
+        [14.043633, 121.191496],
+        [14.04381, 121.190413]
+    ],
+
+    "Purok 3": [
+        [14.051574, 121.186026],
+        [14.050752, 121.184331],
+        [14.049544, 121.184525],
+        [14.048847, 121.183238],
+        [14.046099, 121.183645],
+        [14.045194, 121.184814],
+        [14.043414, 121.185007],
+        [14.042644, 121.185415],
+        [14.043591, 121.189007],
+        [14.044111, 121.19082],
+        [14.045048, 121.192043],
+        [14.048087, 121.191506],
+        [14.050897, 121.19052],
+        [14.052042, 121.187549],
+        [14.051792, 121.186712]
+    ]
+};
+
+// Colors for each Purok
+const purokColors = {
+    "Purok 1": "#3498db",
+    "Purok 2": "#2ecc71",
+    "Purok 3": "#f39c12"
+};
+
+// Get report totals
+const purokData = window.purokData || {};
+
+// Create map
+function addMap(id, zoom) {
+    const container = document.getElementById(id);
+
+    if (!container || container._leaflet_id) return;
+
+    const map = L.map(id, {
         zoomControl: true,
         scrollWheelZoom: false
-    };
+    });
 
+    L.tileLayer(
+        "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",
+        {
+            attribution: "&copy; OpenStreetMap contributors",
+            maxZoom: 19
+        }
+    ).addTo(map);
 
-    // ==========================================
-    // Community Risk Map
-    // Barangay San Francisco
-    // ==========================================
+    // Full illness map: display actual Purok polygons
+if (id === "fullMap" || id === "dashboardMap") {        const allLayers = [];
 
-    function addMap(id, zoom) {
+        Object.entries(purokBoundaries).forEach(([purok, points]) => {
+            const color = purokColors[purok];
 
-        const el = document.getElementById(id);
+            const total = Number(purokData[purok] || 0);
 
-        if (!el || !window.L) {
-            return;
+            const polygon = L.polygon(points, {
+                color: color,
+                fillColor: color,
+                fillOpacity: 0.30,
+                weight: 3
+            }).addTo(map);
+
+            polygon.bindPopup(`
+                <div style="min-width:150px">
+                    <strong style="color:${color};font-size:15px">
+                        ${purok}
+                    </strong>
+                    <br>
+                    <span>Illness Reports: <strong>${total}</strong></span>
+                </div>
+            `);
+
+            polygon.bindTooltip(purok, {
+                permanent: true,
+                direction: "center",
+                className: "purok-label"
+            });
+
+            allLayers.push(polygon);
+        });
+
+        // Automatically fit all three Purok boundaries
+        const group = L.featureGroup(allLayers);
+
+        if (group.getBounds().isValid()) {
+            map.fitBounds(group.getBounds(), {
+                padding: [25, 25]
+            });
         }
 
-        // Barangay San Francisco map center
-        const sanFranciscoCenter = [14.04461, 121.18821];
-
-        const map = L.map(id, mapOpts).setView(
-            sanFranciscoCenter,
-            zoom
-        );
-
-        // OpenStreetMap tiles
-        L.tileLayer(
-            'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
-            {
-                attribution: '&copy; OpenStreetMap contributors',
-                maxZoom: 19
-            }
-        ).addTo(map);
-
-        // Reports from index.php
-        const data = window.purokData || {};
-
-        // Three puroks only
-        // NOTE: These are temporary display coordinates,
-        // not verified purok locations or boundaries.
+    } else {
+        // Keep dashboard map markers
         const puroks = [
-            {
-                name: 'Purok 3',
-                coords: [14.0450, 121.1875]
-            },
-            {
-                name: 'Purok 2',
-                coords: [14.0446, 121.1882]
-            },
-            {
-                name: 'Purok 1',
-                coords: [14.0441, 121.1890]
-            }
+            { name: "Purok 3", coords: [14.0450, 121.1875] },
+            { name: "Purok 2", coords: [14.0446, 121.1882] },
+            { name: "Purok 1", coords: [14.0441, 121.1890] }
         ];
 
-        puroks.forEach(purok => {
+        puroks.forEach(p => {
+            const total = Number(purokData[p.name] || 0);
 
-            const total = Number(data[purok.name] || 0);
+            let color = "#16a085";
 
-            // Risk color based on report count
-            const color = total >= 5
-                ? '#dc2626'
-                : total >= 3
-                    ? '#e49b39'
-                    : '#0f766e';
+            if (total >= 5) color = "#e74c3c";
+            else if (total >= 3) color = "#f39c12";
 
-            // Purok marker
-            L.circleMarker(purok.coords, {
-                radius: 11,
+            L.circleMarker(p.coords, {
+                radius: 10,
                 color: color,
                 fillColor: color,
                 fillOpacity: 0.8,
                 weight: 2
             })
             .addTo(map)
-            .bindPopup(
-                '<b>' + purok.name + '</b><br>' +
-                'Total reports: ' + total
-            );
-
+            .bindPopup(`
+                <strong>${p.name}</strong><br>
+                Illness Reports: ${total}
+            `);
         });
 
-        // Refresh map dimensions
-        setTimeout(() => {
-            map.invalidateSize();
-        }, 250);
-
+        map.setView([14.04461, 121.18821], zoom || 16);
     }
 
+    setTimeout(() => map.invalidateSize(), 200);
+}
 
-    // ==========================================
-    // Initialize Maps
-    // ==========================================
-
-    addMap('dashboardMap', 16);
-    addMap('fullMap', 16);
-
+// Initialize maps
+addMap("dashboardMap", 16);
+addMap("fullMap", 16);
 
     // ==========================================
     // HTML Escape Helper
